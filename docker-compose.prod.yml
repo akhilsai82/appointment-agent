@@ -1,0 +1,22 @@
+# Public deployment on one server: adds Caddy, which gets a TLS certificate by itself.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+# SITE_HOST must resolve to this server, with ports 80 and 443 open.
+services:
+  mcp-server:
+    environment:
+      MCP_ALLOWED_HOSTS: ${SITE_HOST:?set SITE_HOST in .env},127.0.0.1:*,mcp-server:*
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_HOST: ${SITE_HOST}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      agent: { condition: service_healthy }
+
+volumes:
+  caddy-data:

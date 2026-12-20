@@ -1,0 +1,78 @@
+# db -> migrate (one-shot) -> mcp-server -> agent
+# The agent service hosts the REST API and the agent runtime, and reaches tools only over MCP.
+name: appointment-agent
+
+x-app: &app
+  build: .
+  image: appointment-agent
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-app-env: &app-env
+  DATABASE_URL_RW: postgresql://scheduler_rw:${DB_RW_PASSWORD:?run scripts/init_env.py}@db:5432/scheduler
+  DATABASE_URL_RO: postgresql://scheduler_ro:${DB_RO_PASSWORD:?run scripts/init_env.py}@db:5432/scheduler
+  API_KEY: ${API_KEY:?run scripts/init_env.py}
+  MCP_API_KEY: ${MCP_API_KEY:?run scripts/init_env.py}
+  READ_ONLY_MODE: ${READ_ONLY_MODE:-false}
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: scheduler
+      POSTGRES_USER: owner
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?run scripts/init_env.py}
+    volumes: ["db-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U owner -d scheduler"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["python", "-m", "scheduler.migrate"]
+    environment:
+      DATABASE_URL_OWNER: postgresql://owner:${DB_OWNER_PASSWORD}@db:5432/scheduler
+      DB_RW_PASSWORD: ${DB_RW_PASSWORD}
+      DB_RO_PASSWORD: ${DB_RO_PASSWORD}
+    depends_on:
+      db: { condition: service_healthy }
+
+  mcp-server:
+    <<: *app
+    command: ["uvicorn", "scheduler.mcp_server:create_app", "--factory", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      <<: *app-env
+      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-localhost:*,127.0.0.1:*,mcp-server:*}
+    ports: ["127.0.0.1:${MCP_PORT:-8001}:8001"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck: &health
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  agent:
+    <<: *app
+    environment:
+      <<: *app-env
+      MCP_URL: http://mcp-server:8001/mcp
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENT_MODEL: ${AGENT_MODEL:-claude-opus-5-5}
+      AGENT_EFFORT: ${AGENT_EFFORT:-medium}
+      AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-12}
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    depends_on:
+      mcp-server: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+
+volumes:
+  db-data:

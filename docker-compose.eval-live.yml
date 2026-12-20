@@ -1,0 +1,9 @@
+# Evals with the real model. Costs tokens; needs ANTHROPIC_API_KEY in .env.
+#   docker compose -f docker-compose.yml -f docker-compose.eval.yml -f docker-compose.eval-live.yml run --build --rm evals
+services:
+  agent:
+    environment:
+      ANTHROPIC_BASE_URL: https://api.anthropic.com
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
+  evals:
+    command: ["python", "-m", "evals.run_evals", "--mode", "live"]

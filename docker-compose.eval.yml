@@ -1,0 +1,40 @@
+# A separate, throwaway stack for evals: own project name, own database, no published ports.
+#   docker compose -f docker-compose.yml -f docker-compose.eval.yml run --build --rm evals
+#   docker compose -f docker-compose.yml -f docker-compose.eval.yml down -v
+# Add docker-compose.eval-live.yml to use the real model instead of the scripted one.
+name: appointment-agent-evals
+
+services:
+  mcp-server:
+    ports: !reset []
+
+  agent:
+    ports: !reset []
+    environment:
+      ANTHROPIC_BASE_URL: http://llm-stub:9000
+      ANTHROPIC_API_KEY: stub-key
+    depends_on:
+      llm-stub: { condition: service_started }
+
+  llm-stub:
+    image: appointment-agent
+    command: ["uvicorn", "evals.llm_stub:app", "--host", "0.0.0.0", "--port", "9000"]
+    volumes: ["./evals:/app/evals:ro"]
+    depends_on:
+      migrate: { condition: service_completed_successfully } # so the image is built first
+
+  evals:
+    image: appointment-agent
+    command: ["python", "-m", "evals.run_evals", "--mode", "stub"]
+    volumes: ["./evals:/app/evals:ro"]
+    environment:
+      API_URL: http://agent:8000
+      API_KEY: ${API_KEY}
+      MCP_URL: http://mcp-server:8001/mcp
+      MCP_API_KEY: ${MCP_API_KEY}
+      STUB_URL: http://llm-stub:9000
+      AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-12}
+      DATABASE_URL_RW: postgresql://scheduler_rw:${DB_RW_PASSWORD}@db:5432/scheduler
+      DATABASE_URL_RO: postgresql://scheduler_ro:${DB_RO_PASSWORD}@db:5432/scheduler
+    depends_on:
+      agent: { condition: service_healthy }

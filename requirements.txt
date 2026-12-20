@@ -1,0 +1,11 @@
+anthropic==2.22.0
+email-validator==2.4.0
+fastapi==0.168.1
+httpx2==2.18.1
+mcp==2.3.0
+psycopg[binary]==3.3.10
+psycopg-pool==3.3.4
+pydantic-settings==2.16.4
+sqlglot==30.40.0
+tzdata==2026.6
+uvicorn==0.58.0

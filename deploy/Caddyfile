@@ -1,0 +1,11 @@
+{$SITE_HOST} {
+	request_body {
+		max_size 1MB
+	}
+	handle /mcp {
+		reverse_proxy mcp-server:8001
+	}
+	handle {
+		reverse_proxy agent:8000
+	}
+}
